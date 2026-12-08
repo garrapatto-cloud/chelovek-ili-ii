@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Человек или ИИ? — музыкальный эксперимент</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #ffffff; --ink: #1d1d1f; --muted: #6b6b70;
+    --line: #e4e1d8; --accent: #3b5bdb; --accent-soft: #e7ecff;
+    --ok: #2b8a3e; --bad: #c92a2a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  main { max-width: 680px; margin: 0 auto; padding: 28px 16px 60px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
+  .greeting { font-size: 18px; margin: 0 0 12px; }
+  .lead { color: var(--muted); margin: 0 0 24px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 18px; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: baseline; }
+  .card h2 small { font-weight: 400; color: var(--muted); font-size: 14px; }
+  .track { display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .badge {
+    width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700;
+  }
+  audio { width: 100%; height: 40px; }
+  .question { margin: 14px 0 8px; font-weight: 600; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .choice {
+    border: 2px solid var(--line); background: #fff; border-radius: 10px; padding: 12px 10px;
+    font: inherit; cursor: pointer; text-align: center; color: var(--ink);
+  }
+  .choice:hover:not(:disabled) { border-color: var(--accent); }
+  .choice.selected { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .choice:disabled { opacity: .45; cursor: not-allowed; }
+  .hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .submit {
+    width: 100%; padding: 15px; border: 0; border-radius: 12px; background: var(--accent);
+    color: #fff; font: inherit; font-weight: 600; font-size: 17px; cursor: pointer;
+  }
+  .submit:disabled { background: #a5b4e8; cursor: not-allowed; }
+  .progress { text-align: center; color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+  .result h2 { display: block; }
+  .score { font-size: 40px; font-weight: 700; margin: 4px 0 10px; }
+  .row { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  .row:first-of-type { border-top: 0; }
+  .ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
+  .note { font-size: 13px; color: var(--muted); }
+  .warn { background: #fff4e6; border-color: #ffd8a8; font-size: 14px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Человек или ИИ?</h1>
+  <p class="greeting">Привет! Мы Алиса и Даша, поучаствуй, пожалуйста, в нашем эксперименте: сможешь ли ты определить, где музыка создана человеком, а где — нейросетью?</p>
+  <p class="lead">
+    В каждой паре один трек создал живой музыкант, а другой — нейросеть.
+    Послушай оба и отметь, какой, по-твоему, сделал ИИ. Опрос анонимный, имя не нужно.
+  </p>
+
+  <div id="pairs"></div>
+
+  <div id="submitBox">
+    <button class="submit" id="submitBtn" disabled>Отправить ответы</button>
+    <p class="progress" id="progress"></p>
+  </div>
+
+  <div class="card result hidden" id="result"></div>
+</main>
+
+<script>
+/* =========================================================
+   НАСТРОЙКИ — меняйте только этот блок
+   ========================================================= */
+
+// Адрес веб-приложения Google Apps Script (см. инструкцию).
+// Пока он пустой, ответы НЕ сохраняются — только показываются участнику.
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwZ0bnki3X7DJv5XKi2v_2gKuH4lFO_lmoBMI0-FrF3GXvoC3VuAKjWz8oXTVAPAFxI/exec";
+
+// Пары треков (файлы в папке tracks). human — живой музыкант, ai — нейросеть.
+// Имена файлов случайные, чтобы по ним нельзя было угадать ответ.
+// Расшифровка — в папке «ключ» (её на сайт НЕ загружать).
+const PAIRS = [
+  { id: "kpop", title: "K-pop", human: "9630cb6f.mp3", ai: "53ea95bc.mp3" },
+  { id: "waltz", title: "Вальс", human: "cd5c0dc9.mp3", ai: "ab64e8d1.mp3" },
+  { id: "tango", title: "Танго", human: "4c255162.mp3", ai: "20b687b9.mp3" },
+  { id: "rock", title: "Рок-баллада", human: "b97c7d98.mp3", ai: "f95aabfd.mp3" },
+];
+
+// Нужно ли запустить оба трека пары, прежде чем можно голосовать.
+const REQUIRE_LISTENING = true;
+
+// Показывать ли участнику правильные ответы после отправки.
+const SHOW_ANSWERS = true;
+
+/* ========================================================= */
+
+const DONE_KEY = "ai-music-test-done";
+const sessionId = Math.random().toString(36).slice(2, 10);
+
+// Случайно перемешиваем порядок пар и то, какой трек стоит первым (A),
+// чтобы позиция трека не подсказывала ответ.
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const order = shuffle(PAIRS.map(p => ({ ...p, aiIsA: Math.random() < 0.5 })));
+const answers = {};        // id пары -> "A" | "B"
+const played = {};         // id пары -> Set("A","B")
+const pairsBox = document.getElementById("pairs");
+
+function el(tag, attrs = {}, text) {
+  const e = document.createElement(tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+order.forEach((p, idx) => {
+  played[p.id] = new Set();
+  const card = el("section", { class: "card" });
+  const h = el("h2", {}, `Пара ${idx + 1}: ${p.title}`);
+  h.appendChild(el("small", {}, `${idx + 1} из ${order.length}`));
+  card.appendChild(h);
+
+  const srcA = p.aiIsA ? p.ai : p.human;
+  const srcB = p.aiIsA ? p.human : p.ai;
+  [["A", srcA], ["B", srcB]].forEach(([label, src]) => {
+    const row = el("div", { class: "track" });
+    row.appendChild(el("div", { class: "badge" }, label));
+    const audio = el("audio", { controls: "", preload: "none", src });
+    audio.addEventListener("play", () => {
+      // Ставим на паузу все остальные треки на странице.
+      document.querySelectorAll("audio").forEach(a => { if (a !== audio) a.pause(); });
+      played[p.id].add(label);
+      updateChoices(p.id);
+    });
+    audio.addEventListener("error", () => {
+      if (document.getElementById("playHint")) return;
+      const w = el("div", { class: "card warn", id: "playHint" },
+        "Если треки не играют, открой эту ссылку в обычном браузере: в Telegram нажми «⋯» вверху и выбери «Открыть в браузере».");
+      pairsBox.prepend(w);
+      w.scrollIntoView({ behavior: "smooth" });
+    });
+    row.appendChild(audio);
+    card.appendChild(row);
+  });
+
+  card.appendChild(el("div", { class: "question" }, "Какой трек создал ИИ?"));
+  const choices = el("div", { class: "choices" });
+  ["A", "B"].forEach(label => {
+    const b = el("button", { class: "choice", "data-pair": p.id, "data-val": label }, `ИИ — это трек ${label}`);
+    b.disabled = REQUIRE_LISTENING;
+    b.addEventListener("click", () => {
+      answers[p.id] = label;
+      choices.querySelectorAll(".choice").forEach(c => c.classList.toggle("selected", c === b));
+      updateProgress();
+    });
+    choices.appendChild(b);
+  });
+  card.appendChild(choices);
+  if (REQUIRE_LISTENING) {
+    card.appendChild(el("div", { class: "hint", id: "hint-" + p.id }, "Включи оба трека, чтобы проголосовать."));
+  }
+  pairsBox.appendChild(card);
+});
+
+function updateChoices(pairId) {
+  if (!REQUIRE_LISTENING || played[pairId].size < 2) return;
+  document.querySelectorAll(`.choice[data-pair="${pairId}"]`).forEach(b => b.disabled = false);
+  const hint = document.getElementById("hint-" + pairId);
+  if (hint) hint.remove();
+}
+
+const submitBtn = document.getElementById("submitBtn");
+const progress = document.getElementById("progress");
+function updateProgress() {
+  const n = Object.keys(answers).length;
+  progress.textContent = `Отвечено: ${n} из ${order.length}`;
+  submitBtn.disabled = n < order.length;
+}
+updateProgress();
+
+// Если человек уже проходил тест на этом устройстве — предупреждаем.
+try {
+  if (localStorage.getItem(DONE_KEY)) {
+    const w = el("div", { class: "card warn" },
+      "Похоже, ты уже проходил(а) этот тест на этом устройстве. Пожалуйста, не голосуй повторно, чтобы не исказить результаты исследования.");
+    pairsBox.prepend(w);
+  }
+} catch (e) {}
+
+if (!SCRIPT_URL) {
+  pairsBox.prepend(el("div", { class: "card warn" },
+    "Режим проверки: адрес таблицы для ответов ещё не указан, поэтому голоса не сохраняются."));
+}
+
+submitBtn.addEventListener("click", async () => {
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Отправляем…";
+
+  const rows = order.map((p, idx) => {
+    const aiLabel = p.aiIsA ? "A" : "B";
+    return {
+      session: sessionId,
+      pair: p.id,
+      position: idx + 1,
+      ai_was: aiLabel,
+      chosen: answers[p.id],
+      correct: answers[p.id] === aiLabel ? 1 : 0,
+    };
+  });
+
+  let saved = false;
+  if (SCRIPT_URL) {
+    try {
+      await fetch(SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ rows, userAgent: navigator.userAgent }),
+      });
+      saved = true;
+    } catch (e) { saved = false; }
+  }
+  try { localStorage.setItem(DONE_KEY, "1"); } catch (e) {}
+  showResult(rows, saved);
+});
+
+function showResult(rows, saved) {
+  document.getElementById("submitBox").classList.add("hidden");
+  pairsBox.querySelectorAll(".choice").forEach(b => b.disabled = true);
+  const box = document.getElementById("result");
+  box.classList.remove("hidden");
+  box.appendChild(el("h2", {}, "Спасибо за участие!"));
+  const right = rows.reduce((s, r) => s + r.correct, 0);
+  if (SHOW_ANSWERS) {
+    box.appendChild(el("div", { class: "score" }, `${right} из ${rows.length}`));
+    box.appendChild(el("p", { class: "note" }, "Столько раз ты правильно узнал(а) трек нейросети."));
+    rows.forEach(r => {
+      const line = el("div", { class: "row" });
+      line.appendChild(el("span", {}, `${order[r.position - 1].title}: ИИ был трек ${r.ai_was}`));
+      line.appendChild(el("span", { class: r.correct ? "ok" : "bad" }, r.correct ? "угадал(а)" : "не угадал(а)"));
+      box.appendChild(line);
+    });
+  }
+  box.appendChild(el("p", { class: "note" },
+    saved ? "Твои ответы записаны." :
+    SCRIPT_URL ? "Не удалось отправить ответы. Проверь интернет и попробуй ещё раз позже." :
+    "Ответы не сохранены: страница в режиме проверки."));
+  box.scrollIntoView({ behavior: "smooth" });
+}
+</script>
+</body>
+</html>
